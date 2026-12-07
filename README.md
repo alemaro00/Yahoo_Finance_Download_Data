@@ -1,45 +1,95 @@
+# Yahoo Finance Download Data
 
-Script Python per scaricare prezzi storici da Yahoo Finance e salvarli in due file `.txt` tabellari.
-Quando esegui `src/main.py`, lo script genera 2 file nella cartella `data/`:
+CLI per dati storici OHLCV di azioni, ETF, forex, crypto e futures Yahoo Finance. I timestamp sono convertiti in UTC senza spostamenti artificiali e i ticker si impostano da riga di comando.
 
-1. `...Pre_clean.txt`
-- Contiene i prezzi dei ticker selezionati nella variabile `TICKERS` (nel blocco iniziale di `src/main.py`, in pratica la riga dove compare `TICKERS = [...]`, tipicamente intorno alla riga 11):
-  ```python
-  TICKERS = ["SPY", "QQQ", "GLD", "AAPL", "MSFT", "NVDA", "EURUSD=X", "GBPUSD=X", "GC=F", "CL=F"]
-  ```
+> Yahoo Finance è una fonte non ufficiale, adatta soprattutto a uso personale e di ricerca. I limiti intraday sono imposti dal provider e non possono essere aggirati dividendo una richiesta in più finestre.
 
-2. `...Post_clean.txt`
-- Stessi dati del `Pre_clean`, ma elimina ogni riga che contiene almeno un `NaN`.
-- Risultato: dataset gia pulito, senza righe incomplete.
+## Installazione
 
-## Orari E Formato Date
-- Tutti gli orari sono in **UTC**.
-- I prezzi sono ordinati per fascia oraria dalle **13:30** alle **19:30**.
-- Formato datetime usato nei file:
-  `YYYY-MM-DDTHH:MM:SSZ`
-  (esempio: `2024-05-03T13:30:00Z`).
+Richiede Python 3.11 o successivo.
 
-## Esecuzione Rapida (con `uv`)
-1. Crea ambiente virtuale:
-   ```powershell
-   uv venv .venv
-   ```
-2. Installa dipendenze:
-   ```powershell
-   uv pip install --python .venv\Scripts\python.exe -r requirements.txt
-   ```
-3. Esegui script:
-   ```powershell
-   .venv\Scripts\python.exe src\main.py
-   ```
-
-## Parametri Opzionali
-Puoi scegliere intervallo date e dimensione finestra:
-
-```powershell
-.venv\Scripts\python.exe src\main.py --start-date 2024-04-29 --end-date 2026-04-29 --window-days 730
+```bash
+uv sync
+# oppure: python -m pip install -r requirements.txt
 ```
 
-- `--start-date`: data inizio (`YYYY-MM-DD`)
-- `--end-date`: data fine (`YYYY-MM-DD`)
-- `--window-days`: ampiezza finestra di download
+## Esempi
+
+Scaricare `CL=F` a 5 minuti:
+
+```bash
+uv run python src/main.py \
+  --tickers "CL=F" \
+  --interval 5m \
+  --start-date 2026-09-08 \
+  --end-date 2026-09-11
+```
+
+Scaricare futures, forex e un ETF a 60 minuti:
+
+```bash
+uv run python src/main.py \
+  --tickers "CL=F,GC=F,EURUSD=X,SPY" \
+  --interval 60m \
+  --start-date 2026-01-01 \
+  --end-date 2026-09-11
+```
+
+Le date sono illustrative: `--end-date` non può superare la data UTC corrente. Senza argomenti, il programma usa gli ultimi 30 giorni, `60m` e i ticker `SPY, QQQ, GLD, AAPL, MSFT, NVDA, EURUSD=X, GBPUSD=X, GC=F, CL=F`.
+
+## Limiti intraday
+
+Il programma valida le date prima del download e divide automaticamente le richieste in finestre sicure.
+
+| Intervallo | Storico massimo gestito |
+|---|---:|
+| `1m` | ultimi 30 giorni, richieste da massimo 7 giorni |
+| `2m`, `5m`, `15m`, `30m`, `90m` | ultimi 60 giorni |
+| `60m` / `1h` | ultimi 730 giorni |
+| giornaliero o superiore | nessun limite intraday |
+
+Se si richiede `5m` per due anni, il programma termina con un messaggio esplicito. Yahoo non conserva quello storico a 5 minuti: serve un provider storico dedicato.
+
+## Output
+
+Ogni esecuzione produce in `data/` tre file, con ticker, intervallo e date nel nome:
+
+- `*.pre_clean.csv`: unione dei timestamp disponibili; può contenere celle vuote quando i mercati hanno calendari diversi.
+- `*.post_clean.csv`: solo timestamp completi per tutti i ticker e campi.
+- `*.report.json`: copertura, primo/ultimo timestamp e ticker mancanti.
+
+I timestamp sono quelli reali restituiti da Yahoo. Non viene più applicato lo spostamento artificiale di 30 minuti alle barre `60m`.
+
+Filtro opzionale di orari UTC:
+
+```bash
+uv run python src/main.py --tickers "CL=F" --interval 5m --target-times "13:30,14:30,15:30"
+```
+
+Con `60m`, Yahoo restituisce normalmente barre a `HH:00`: un filtro su `HH:30` può produrre zero righe. Usa `5m`/`30m` oppure scegli orari presenti nei dati.
+
+## Opzioni
+
+```text
+--tickers       lista separata da virgole
+--interval      1m, 2m, 5m, 15m, 30m, 60m, 1h, 90m, 1d, 5d, 1wk, 1mo, 3mo
+--start-date    data iniziale inclusa, YYYY-MM-DD
+--end-date      data finale inclusa, YYYY-MM-DD
+--fields        open,high,low,close,adj_close,volume
+--target-times  filtro opzionale HH:MM in UTC
+--output-dir    directory di output (default: data)
+--window-days   limite opzionale; il programma applica comunque il massimo sicuro
+--prepost       include sessioni estese quando disponibili
+--strict        fallisce se un ticker non restituisce dati
+--verbose       log dettagliato
+```
+
+Il download avviene ticker per ticker: il fallimento di un simbolo non elimina i dati validi degli altri. Usa `--strict` nei processi automatici se vuoi trattare una copertura parziale come errore.
+
+## Test
+
+```bash
+uv run pytest
+```
+
+I test unitari non richiedono rete.

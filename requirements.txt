@@ -1,4 +1,2 @@
-matplotlib
-numpy
-pandas
-yfinance
+pandas>=2.2
+yfinance>=0.2.54
