@@ -306,7 +306,7 @@ def combine_tickers(frames: dict[str, pd.DataFrame], fields: Sequence[str]) -> p
 
     if not series:
         return pd.DataFrame(index=pd.DatetimeIndex([], name="datetime_utc", tz="UTC"))
-    output = pd.concat(series, axis=1).sort_index()
+    output = pd.concat(series, axis=1, sort=False).sort_index()
     output.index.name = "datetime_utc"
     return output.dropna(how="all")
 
@@ -376,21 +376,23 @@ def main(argv: Sequence[str] | None = None) -> int:
     config = validate_config(args, parser)
 
     try:
-        pre_path, post_path, report_path, report = run(config)
+        _, _, _, report = run(config)
     except DownloadError as exc:
         LOGGER.error("%s", exc)
         return 1
 
-    LOGGER.info("Pre-clean: %s righe -> %s", report["pre_clean_rows"], pre_path)
-    LOGGER.info("Post-clean: %s righe -> %s", report["post_clean_rows"], post_path)
-    LOGGER.info("Report: %s", report_path)
+    print(f"SAVE: Salvati 3 file nella cartella {config.output_dir}", file=sys.stderr)
     missing = report["missing_tickers"]
     if missing:
         LOGGER.warning("Ticker senza dati: %s", ", ".join(missing))
     if config.target_times and report["pre_clean_rows"] == 0:
         LOGGER.warning(
-            "Il filtro --target-times non coincide con i timestamp delle barre; "
-            "le barre 60m sono normalmente allineate a HH:00, non a HH:30."
+            "Nessuna barra corrisponde a --target-times. Controlla gli orari UTC disponibili per i ticker scelti."
+        )
+    if report["pre_clean_rows"] and report["post_clean_rows"] == 0:
+        LOGGER.warning(
+            "CSV post-clean vuoto: nessun timestamp contiene tutti i ticker e i campi richiesti. "
+            "Controlla la copertura nel report e i valori disponibili nel CSV pre-clean."
         )
     return 0
 

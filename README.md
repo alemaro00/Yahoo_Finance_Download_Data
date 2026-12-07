@@ -60,13 +60,15 @@ Ogni esecuzione produce in `data/` tre file, con ticker, intervallo e date nel n
 
 I timestamp sono quelli reali restituiti da Yahoo. Non viene più applicato lo spostamento artificiale di 30 minuti alle barre `60m`.
 
+Con i ticker predefiniti a `60m`, le barre di azioni ed ETF possono iniziare a `HH:30` e quelle del forex a `HH:00` in UTC. In questo caso il `post_clean.csv` è vuoto anche quando tutti i ticker hanno dati nel `pre_clean.csv`. Prova `uv run python src/main.py --interval 30m` per cercare barre con timestamp comuni.
+
 Filtro opzionale di orari UTC:
 
 ```bash
 uv run python src/main.py --tickers "CL=F" --interval 5m --target-times "13:30,14:30,15:30"
 ```
 
-Con `60m`, Yahoo restituisce normalmente barre a `HH:00`: un filtro su `HH:30` può produrre zero righe. Usa `5m`/`30m` oppure scegli orari presenti nei dati.
+Il filtro usa gli orari UTC esatti. Con `60m`, il minuto di inizio della barra può variare in base al ticker. Controlla gli orari disponibili nel CSV generato senza il filtro.
 
 ## Opzioni
 
