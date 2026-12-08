@@ -18,7 +18,7 @@ import yfinance as yf
 LOGGER = logging.getLogger("yahoo-downloader")
 
 # Per scegliere altri simboli, consulta ticker_catalog.py.
-DEFAULT_TICKERS = ("SPY", "QQQ", "GLD", "AAPL", "MSFT", "NVDA")
+DEFAULT_TICKERS = ("SPCX", "ABNB", "AMZN", "AAPL", "MSFT", "NVDA")
 DEFAULT_INTERVAL = "60m"
 DEFAULT_LOOKBACK_DAYS = 30
 INTERACTIVE_LOOKBACK_DAYS = 7
@@ -319,10 +319,33 @@ def fetch_ticker_window(ticker: str, window_start: date, window_end: date, confi
     return empty_ohlcv()
 
 
+def regular_session_pending(ticker: str, now: datetime) -> bool:
+    try:
+        metadata = yf.Ticker(ticker).get_history_metadata()
+        if metadata.get("instrumentType") not in {"EQUITY", "ETF"}:
+            return False
+        regular = metadata["currentTradingPeriod"]["regular"]
+        opens_at = datetime.fromtimestamp(regular["start"], UTC)
+    except Exception as exc:
+        LOGGER.debug("%s: impossibile verificare l'apertura della seduta (%s)", ticker, exc)
+        return False
+    return opens_at.date() == now.date() and now < opens_at
+
+
 def fetch_ticker(ticker: str, config: DownloadConfig) -> pd.DataFrame:
     chunks: list[pd.DataFrame] = []
     windows = list(iter_windows(config.start, config.end, config.interval, config.window_days))
     for number, (window_start, window_end) in enumerate(windows, 1):
+        now = datetime.now(UTC)
+        if (
+            chunks
+            and not config.prepost
+            and config.interval in INTRADAY_INTERVALS
+            and window_start == window_end == now.date()
+            and regular_session_pending(ticker, now)
+        ):
+            LOGGER.debug("%s: finestra di oggi saltata prima dell'apertura della seduta ordinaria", ticker)
+            continue
         LOGGER.info("%s: finestra %d/%d (%s -> %s)", ticker, number, len(windows), window_start, window_end)
         chunk = fetch_ticker_window(ticker, window_start, window_end, config)
         if not chunk.empty:

@@ -193,3 +193,43 @@ def test_period_downloads_available_overlap(fixed_today: None, caplog: pytest.Lo
         (date(2026, 12, 8), date(2026, 12, 8)),
     ]
     assert "Scarico la parte disponibile" in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("instrument", "prepost", "opening_hour", "download_count"),
+    [
+        ("EQUITY", False, 14, 1),
+        ("EQUITY", True, 14, 2),
+        ("EQUITY", False, 11, 2),
+        ("CURRENCY", False, 14, 2),
+        (None, False, 14, 2),
+    ],
+)
+def test_today_only_window_uses_confirmed_regular_session(
+    fixed_today: None,
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    instrument: str | None,
+    prepost: bool,
+    opening_hour: int,
+    download_count: int,
+) -> None:
+    opening = datetime(2026, 12, 8, opening_hour, 30, tzinfo=UTC).timestamp()
+    metadata = {"instrumentType": instrument, "currentTradingPeriod": {"regular": {"start": opening}}}
+    monkeypatch.setattr(main.yf.Ticker, "get_history_metadata", lambda _: metadata)
+    queried_starts: list[date] = []
+
+    def fake_download(*, start: datetime, **_: object) -> pd.DataFrame:
+        day = start.date()
+        queried_starts.append(day)
+        frame = yahoo_frame("AAPL").iloc[:1]
+        return frame.set_axis(pd.DatetimeIndex([pd.Timestamp(day, tz="UTC") + pd.Timedelta(hours=15)]))
+
+    monkeypatch.setattr(main.yf, "download", fake_download)
+    cfg = config(
+        tmp_path, tickers=("AAPL",), interval="15m", start=date(2026, 12, 7), end=date(2026, 12, 8),
+        prepost=prepost, window_days=1,
+    )
+
+    assert len(main.fetch_ticker("AAPL", cfg)) == download_count
+    assert queried_starts == [date(2026, 12, day) for day in (7, 8)[:download_count]]
