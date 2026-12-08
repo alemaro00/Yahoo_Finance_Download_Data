@@ -18,7 +18,26 @@ import yfinance as yf
 LOGGER = logging.getLogger("yahoo-downloader")
 
 # Per scegliere altri simboli, consulta ticker_catalog.py.
-DEFAULT_TICKERS = ("SPCX", "ABNB", "AMZN", "AAPL", "MSFT", "NVDA")
+DEFAULT_TICKERS = (
+    # Globali e mercati emergenti
+    "VWCE.MI",  # Vanguard FTSE All-World, Acc (ISIN IE00BK5BQT80)
+    "VWRL.MI",  # Vanguard FTSE All-World, Dist (ISIN IE00B3RBWM25)
+    "SWDA.MI",  # iShares Core MSCI World (mercati sviluppati), Acc (ISIN IE00B4L5Y983)
+    "EIMI.MI",  # iShares Core MSCI Emerging Markets IMI, Acc (ISIN IE00BKM4GZ66)
+
+    # Stati Uniti
+    "VUAA.MI",  # Vanguard S&P 500, Acc (ISIN IE00BFMXXD54)
+    "VUSA.MI",  # Vanguard S&P 500, Dist (ISIN IE00B3XXRP09)
+    "EQQQ.MI",  # Invesco EQQQ Nasdaq-100, Dist (ISIN IE0032077012)
+
+    # Europa e Asia
+    "EXSA.MI",  # iShares STOXX Europe 600, Dist (ISIN DE0002635307)
+    "IMEU.MI",  # iShares Core MSCI Europe, Dist (ISIN IE00B1YZSC51)
+    "CSMIB.MI",  # iShares FTSE MIB, Acc (ISIN IE00B53L4X51)
+    "SJPA.MI",  # iShares Core MSCI Japan IMI, Acc (ISIN IE00B4L5YX21)
+    "NDIA.MI",  # iShares MSCI India, Acc (ISIN IE00BZCQB185)
+)
+# DEFAULT_TICKERS = ("SPCX", "ABNB", "AMZN", "AAPL", "MSFT", "NVDA")
 DEFAULT_INTERVAL = "60m"
 DEFAULT_LOOKBACK_DAYS = 30
 INTERACTIVE_LOOKBACK_DAYS = 7

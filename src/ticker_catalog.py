@@ -30,6 +30,58 @@ INDICI = (
     "^BVSP",  # Ibovespa, Brasile
 )
 
+# Quotazioni su ETFplus (Milano). Gli ISIN nei commenti servono per la ricerca sui broker.
+# Acc = accumulazione, Dist = distribuzione.
+ETF_AZIONARI_UCITS = (
+    # Globali e mercati emergenti
+    "VWCE.MI",  # Vanguard FTSE All-World, Acc (ISIN IE00BK5BQT80)
+    "VWRL.MI",  # Vanguard FTSE All-World, Dist (ISIN IE00B3RBWM25)
+    "SWDA.MI",  # iShares Core MSCI World (mercati sviluppati), Acc (ISIN IE00B4L5Y983)
+    "EIMI.MI",  # iShares Core MSCI Emerging Markets IMI, Acc (ISIN IE00BKM4GZ66)
+
+    # Stati Uniti
+    "VUAA.MI",  # Vanguard S&P 500, Acc (ISIN IE00BFMXXD54)
+    "VUSA.MI",  # Vanguard S&P 500, Dist (ISIN IE00B3XXRP09)
+    "EQQQ.MI",  # Invesco EQQQ Nasdaq-100, Dist (ISIN IE0032077012)
+
+    # Europa e Asia
+    "EXSA.MI",  # iShares STOXX Europe 600, Dist (ISIN DE0002635307)
+    "IMEU.MI",  # iShares Core MSCI Europe, Dist (ISIN IE00B1YZSC51)
+    "CSMIB.MI",  # iShares FTSE MIB, Acc (ISIN IE00B53L4X51)
+    "SJPA.MI",  # iShares Core MSCI Japan IMI, Acc (ISIN IE00B4L5YX21)
+    "NDIA.MI",  # iShares MSCI India, Acc (ISIN IE00BZCQB185)
+)
+
+# Prima pagina dello screener ETF di Yahoo Finance (Nasdaq GM, 8 dicembre 2026).
+# Le quotazioni di questo gruppo sono in USD. Gli ISIN sono nei commenti.
+ETF_USA_YAHOO = (
+    "VXUS",  # Vanguard Total International Stock (ISIN US9219097683)
+    "QQQ",  # Invesco QQQ Trust (Nasdaq-100) (ISIN US46090E1038)
+    "BND",  # Vanguard Total Bond Market (ISIN US9219378356)
+    "BNDX",  # Vanguard Total International Bond (ISIN US92203J4076)
+    "QQQM",  # Invesco Nasdaq-100 (ISIN US46138G6492)
+    "VTIP",  # Vanguard Short-Term Inflation-Protected Securities (ISIN US9220208055)
+    "VCIT",  # Vanguard Intermediate-Term Corporate Bond (ISIN US92206C8709)
+    "SMH",  # VanEck Semiconductor (ISIN US92189F6768)
+    "IXUS",  # iShares Core MSCI Total International Stock (ISIN US46432F8344)
+    "VCSH",  # Vanguard Short-Term Corporate Bond (ISIN US92206C4096)
+    "VGIT",  # Vanguard Intermediate-Term Treasury (ISIN US92206C7065)
+    "VONG",  # Vanguard Russell 1000 Growth (ISIN US92206C6802)
+    "IUSB",  # iShares Core Universal USD Bond (ISIN US46434V6130)
+    "TLT",  # iShares 20+ Year Treasury Bond (ISIN US4642874329)
+    "IEF",  # iShares 7–10 Year Treasury Bond (ISIN US4642874402)
+    "IBIT",  # iShares Bitcoin Trust (ISIN US46438F1012)
+    "JEPQ",  # JPMorgan Nasdaq Equity Premium Income (ISIN US46654Q2030)
+    "VGSH",  # Vanguard Short-Term Treasury (ISIN US92206C1027)
+    "SOXX",  # iShares Semiconductor (ISIN US4642875235)
+    "MBB",  # iShares MBS (ISIN US4642885887)
+    "ACWI",  # iShares MSCI ACWI (ISIN US4642882579)
+    "IUSG",  # iShares Core S&P U.S. Growth (ISIN US4642876712)
+    "TQQQ",  # ProShares UltraPro QQQ (leva 3x giornaliera) (ISIN US74347X8314)
+    "IUSV",  # iShares Core S&P U.S. Value (ISIN US4642876639)
+    "SHY",  # iShares 1–3 Year Treasury Bond (ISIN US4642874576)
+)
+
 # Benchmark di rendimento su Yahoo Finance.
 RENDIMENTI_TREASURY = (
     "^IRX",  # USA, Treasury bill a 13 settimane
