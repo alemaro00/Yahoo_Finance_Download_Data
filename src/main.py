@@ -3,12 +3,13 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import shutil
 import sys
 import time
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
-from typing import Iterable, Sequence
+from typing import Callable, Iterable, Sequence, TypeVar
 
 import pandas as pd
 import yfinance as yf
@@ -16,9 +17,12 @@ import yfinance as yf
 
 LOGGER = logging.getLogger("yahoo-downloader")
 
-DEFAULT_TICKERS = ("SPY", "QQQ", "GLD", "AAPL", "MSFT", "NVDA", "EURUSD=X", "GBPUSD=X", "GC=F", "CL=F")
+# Per scegliere altri simboli, consulta ticker_catalog.py.
+DEFAULT_TICKERS = ("SPY", "QQQ", "GLD", "AAPL", "MSFT", "NVDA")
 DEFAULT_INTERVAL = "60m"
 DEFAULT_LOOKBACK_DAYS = 30
+INTERACTIVE_LOOKBACK_DAYS = 7
+DEFAULT_PREVIEW_ROWS = 10
 DEFAULT_FIELDS = ("open", "high", "low", "close", "volume")
 SUPPORTED_FIELDS = ("open", "high", "low", "close", "adj_close", "volume")
 YAHOO_FIELDS = {
@@ -58,6 +62,7 @@ MAX_REQUEST_DAYS: dict[str, int] = {
     "90m": 59,
 }
 MAX_RETRIES = 3
+PromptValue = TypeVar("PromptValue")
 
 
 class DownloadError(RuntimeError):
@@ -79,10 +84,15 @@ class DownloadConfig:
 
 
 def parse_date(value: str) -> date:
+    value = value.strip()
+    if value.lower() == "oggi":
+        return datetime.now(UTC).date()
     try:
+        if "/" in value:
+            return datetime.strptime(value, "%d/%m/%Y").date()
         return date.fromisoformat(value)
     except ValueError as exc:
-        raise argparse.ArgumentTypeError(f"Data non valida: {value!r}. Usa YYYY-MM-DD.") from exc
+        raise argparse.ArgumentTypeError(f"Data non valida: {value!r}. Usa GG/MM/AAAA, YYYY-MM-DD o oggi.") from exc
 
 
 def parse_csv_values(value: str) -> tuple[str, ...]:
@@ -128,6 +138,35 @@ def normalize_interval(value: str) -> str:
     return interval
 
 
+def oldest_available_date(interval: str, today: date) -> date | None:
+    retention = RETENTION_DAYS[interval]
+    return today - timedelta(days=retention - 1) if retention is not None else None
+
+
+def prompt_value(label: str, default: str, parse: Callable[[str], PromptValue]) -> PromptValue:
+    while True:
+        value = input(f"{label} [{default}]: ").strip()
+        try:
+            return parse(value or default)
+        except argparse.ArgumentTypeError as exc:
+            print(exc, file=sys.stderr)
+
+
+def prompt_download_period(args: argparse.Namespace) -> None:
+    today = datetime.now(UTC).date()
+    print(f"Timeframe disponibili: {', '.join(SUPPORTED_INTERVALS)} (1h equivale a 60m)")
+    args.interval = prompt_value("Quale timeframe vuoi usare?", DEFAULT_INTERVAL, normalize_interval)
+    oldest = oldest_available_date(args.interval, today)
+    default_start = today - timedelta(days=INTERACTIVE_LOOKBACK_DAYS)
+    if oldest is None:
+        print(f"Per {args.interval} puoi scegliere un periodo fino a oggi ({today:%d/%m/%Y} UTC).")
+    else:
+        print(f"Periodo disponibile per {args.interval}: dal {oldest:%d/%m/%Y} a oggi ({today:%d/%m/%Y} UTC).")
+        default_start = oldest
+    args.start_date = prompt_value("Data iniziale", default_start.strftime("%d/%m/%Y"), parse_date)
+    args.end_date = prompt_value("Data finale", today.strftime("%d/%m/%Y"), parse_date)
+
+
 def build_parser() -> argparse.ArgumentParser:
     today = datetime.now(UTC).date()
     parser = argparse.ArgumentParser(
@@ -135,10 +174,14 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--tickers", type=parse_tickers, default=DEFAULT_TICKERS, help="Ticker separati da virgola.")
     parser.add_argument("--interval", type=normalize_interval, default=DEFAULT_INTERVAL, help="Intervallo Yahoo (1h è alias di 60m).")
-    parser.add_argument("--start-date", type=parse_date, default=today - timedelta(days=DEFAULT_LOOKBACK_DAYS))
-    parser.add_argument("--end-date", type=parse_date, default=today, help="Data finale inclusa.")
+    parser.add_argument("--start-date", type=parse_date, default=today - timedelta(days=DEFAULT_LOOKBACK_DAYS),
+                        help="Data iniziale inclusa (GG/MM/AAAA, YYYY-MM-DD o oggi).")
+    parser.add_argument("--end-date", type=parse_date, default=today,
+                        help="Data finale inclusa (GG/MM/AAAA, YYYY-MM-DD o oggi).")
     parser.add_argument("--fields", type=parse_fields, default=DEFAULT_FIELDS, help="Campi separati da virgola.")
     parser.add_argument("--output-dir", type=Path, default=Path("data"))
+    parser.add_argument("--show", choices=("pre", "post"), help="Mostra in tabella l'ultimo CSV del tipo scelto.")
+    parser.add_argument("--rows", type=int, help=f"Numero di righe da mostrare con --show (default: {DEFAULT_PREVIEW_ROWS}).")
     parser.add_argument(
         "--window-days",
         type=int,
@@ -164,24 +207,25 @@ def validate_config(args: argparse.Namespace, parser: argparse.ArgumentParser) -
         parser.error("--start-date deve essere precedente o uguale a --end-date.")
 
     today = datetime.now(UTC).date()
-    if args.end_date > today:
-        parser.error(f"--end-date non può essere nel futuro (oggi UTC: {today}).")
+    oldest = oldest_available_date(args.interval, today)
+    if args.start_date > today:
+        parser.error(f"Il periodo richiesto è interamente nel futuro (oggi UTC: {today}).")
+    if oldest is not None and args.end_date < oldest:
+        parser.error(f"Il periodo richiesto precede lo storico {args.interval} disponibile dal {oldest}.")
 
-    retention = RETENTION_DAYS[args.interval]
-    if retention is not None:
-        oldest = today - timedelta(days=retention - 1)
-        if args.start_date < oldest:
-            parser.error(
-                f"Yahoo non fornisce {args.interval} così indietro nel tempo. "
-                f"Data iniziale minima affidabile: {oldest} (ultimi {retention} giorni). "
-                "Per dati intraday più vecchi serve un provider storico dedicato."
-            )
+    start = max(args.start_date, oldest) if oldest is not None else args.start_date
+    end = min(args.end_date, today)
+    if (start, end) != (args.start_date, args.end_date):
+        LOGGER.warning(
+            "Periodo %s richiesto dal %s al %s. Scarico la parte disponibile dal %s al %s.",
+            args.interval, args.start_date, args.end_date, start, end,
+        )
 
     return DownloadConfig(
         tickers=args.tickers,
         interval=args.interval,
-        start=args.start_date,
-        end=args.end_date,
+        start=start,
+        end=end,
         fields=args.fields,
         output_dir=args.output_dir,
         target_times=args.target_times,
@@ -369,19 +413,85 @@ def run(config: DownloadConfig) -> tuple[Path, Path, Path, dict[str, object]]:
     return save_results(config, frames)
 
 
+def show_dataset(path: Path, rows: int = DEFAULT_PREVIEW_ROWS) -> int:
+    try:
+        frame = pd.read_csv(path, index_col="datetime_utc", nrows=rows)
+    except (OSError, ValueError) as exc:
+        LOGGER.error("Impossibile leggere il CSV: %s", exc)
+        return 1
+
+    print(path.name)
+    if frame.empty:
+        print("Il CSV contiene solo le intestazioni.")
+    else:
+        width = shutil.get_terminal_size(fallback=(100, 24)).columns
+        print(frame.to_string(line_width=width, na_rep="-"))
+    return 0
+
+
+def show_latest_dataset(output_dir: Path, kind: str, rows: int) -> int:
+    pattern = f"*.{kind}_clean.csv"
+    try:
+        path = max(output_dir.glob(pattern), key=lambda file: (file.stat().st_mtime_ns, file.name), default=None)
+    except OSError as exc:
+        LOGGER.error("Impossibile trovare il CSV più recente: %s", exc)
+        return 1
+    if path is None:
+        LOGGER.error("Nessun file %s nella cartella %s.", pattern, output_dir)
+        return 1
+    return show_dataset(path, rows)
+
+
+def offer_dataset_preview(pre_path: Path, post_path: Path) -> None:
+    choices = {"pre": (pre_path,), "post": (post_path,), "entrambe": (pre_path, post_path)}
+    try:
+        answer = input("Vuoi vedere la tabella? [s/N] ").strip().lower()
+        if answer not in {"s", "si", "sì"}:
+            return
+
+        choice = input("Quale tabella vuoi vedere? [pre/post/entrambe] ").strip().lower()
+        while choice and choice not in choices:
+            choice = input("Scegli pre, post o entrambe. Premi Invio per saltare. ").strip().lower()
+    except (EOFError, KeyboardInterrupt):
+        print()
+        return
+
+    for path in choices.get(choice, ()):
+        print()
+        show_dataset(path)
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
-    args = parser.parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    args = parser.parse_args(arguments)
     logging.basicConfig(level=logging.DEBUG if args.verbose else logging.INFO, format="%(levelname)s: %(message)s")
+    if args.rows is not None and (args.show is None or args.rows < 1):
+        parser.error("--rows richiede --show e deve essere almeno 1.")
+    if args.show:
+        return show_latest_dataset(args.output_dir, args.show, args.rows or DEFAULT_PREVIEW_ROWS)
+
+    if not arguments and sys.stdin.isatty():
+        try:
+            prompt_download_period(args)
+        except (EOFError, KeyboardInterrupt):
+            print()
+            return 130
+
     config = validate_config(args, parser)
 
     try:
-        _, _, _, report = run(config)
+        pre_path, post_path, _, report = run(config)
     except DownloadError as exc:
         LOGGER.error("%s", exc)
         return 1
 
-    print(f"SAVE: Salvati 3 file nella cartella {config.output_dir}", file=sys.stderr)
+    print(
+        f"SAVE: Salvati 3 file nella cartella {config.output_dir}, "
+        f"file pre clean numero dati: {report['pre_clean_rows']}, "
+        f"file post clean numero dati: {report['post_clean_rows']}",
+        file=sys.stderr,
+    )
     missing = report["missing_tickers"]
     if missing:
         LOGGER.warning("Ticker senza dati: %s", ", ".join(missing))
@@ -394,6 +504,8 @@ def main(argv: Sequence[str] | None = None) -> int:
             "CSV post-clean vuoto: nessun timestamp contiene tutti i ticker e i campi richiesti. "
             "Controlla la copertura nel report e i valori disponibili nel CSV pre-clean."
         )
+    if sys.stdin.isatty():
+        offer_dataset_preview(pre_path, post_path)
     return 0
 
 

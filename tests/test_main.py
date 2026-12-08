@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import argparse
 import sys
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 
 import pandas as pd
@@ -138,3 +138,58 @@ def test_validate_config_rejects_old_5m_range() -> None:
 
     with pytest.raises(SystemExit):
         main.validate_config(args, parser)
+
+
+@pytest.fixture
+def fixed_today(monkeypatch: pytest.MonkeyPatch) -> None:
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return cls(2026, 12, 8, 12, tzinfo=UTC).astimezone(tz)
+
+    monkeypatch.setattr(main, "datetime", FixedDateTime)
+
+
+@pytest.mark.parametrize(
+    ("interval", "start"),
+    [("5m", date(2026, 10, 10)), ("60m", date(2024, 12, 9))],
+)
+def test_interactive_period_shows_available_dates_and_accepts_defaults(
+    fixed_today: None, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str],
+    interval: str, start: date,
+) -> None:
+    answers = iter((interval, "", ""))
+    prompts: list[str] = []
+
+    def answer(prompt: str) -> str:
+        prompts.append(prompt)
+        return next(answers)
+
+    monkeypatch.setattr("builtins.input", answer)
+    parser = main.build_parser()
+    args = parser.parse_args([])
+
+    main.prompt_download_period(args)
+    cfg = main.validate_config(args, parser)
+
+    assert cfg.interval == interval
+    assert cfg.start == start
+    assert cfg.end == date(2026, 12, 8)
+    assert prompts[1:] == [f"Data iniziale [{start:%d/%m/%Y}]: ", "Data finale [08/12/2026]: "]
+    assert capsys.readouterr().out.splitlines()[-1] == (
+        f"Periodo disponibile per {interval}: dal {start:%d/%m/%Y} a oggi (08/12/2026 UTC)."
+    )
+
+
+def test_period_downloads_available_overlap(fixed_today: None, caplog: pytest.LogCaptureFixture) -> None:
+    parser = main.build_parser()
+    args = parser.parse_args(["--interval", "5m", "--start-date", "3/10/2026", "--end-date", "10/12/2026"])
+
+    cfg = main.validate_config(args, parser)
+
+    assert (cfg.start, cfg.end) == (date(2026, 10, 10), date(2026, 12, 8))
+    assert list(main.iter_windows(cfg.start, cfg.end, cfg.interval)) == [
+        (date(2026, 10, 10), date(2026, 12, 7)),
+        (date(2026, 12, 8), date(2026, 12, 8)),
+    ]
+    assert "Scarico la parte disponibile" in caplog.text
